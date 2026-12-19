@@ -23,9 +23,10 @@ const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
 
 const todayWeekStart = getWeekStart(new Date());
 const initialActiveWeekStart = normalizeWeekStart(localStorage.getItem(STORAGE_KEYS.activeWeekStart) || todayWeekStart);
+const initialItems = loadArray(STORAGE_KEYS.items).map(normalizeItem);
 const state = {
-  items: loadArray(STORAGE_KEYS.items).map(normalizeItem),
-  reports: loadArray(STORAGE_KEYS.reports).map(normalizeReport),
+  items: initialItems,
+  reports: linkReportsToItems(loadArray(STORAGE_KEYS.reports).map(normalizeReport), initialItems),
   activeWeekStart: initialActiveWeekStart,
   editingItemId: null,
   editingReportId: null
@@ -138,11 +139,45 @@ function normalizeReport(report) {
     id: report.id || createId("report"),
     weekStart: normalizeWeekStart(report.weekStart || initialActiveWeekStart),
     day: report.day || report.d || DAYS[0],
+    itemId: report.itemId || "",
     itemName: report.itemName || report.n || "",
     quantity,
     unitPrice,
-    total
+    total: roundMoney(total)
   };
+}
+
+// Dữ liệu cũ chỉ lưu tên mặt hàng: gắn itemId theo tên để đổi tên sau này không làm mất liên kết.
+function linkReportsToItems(reports, items) {
+  const idByName = new Map(items.map((item) => [item.name.toLowerCase(), item.id]));
+  return reports.map((report) => {
+    if (report.itemId && items.some((item) => item.id === report.itemId)) {
+      return report;
+    }
+    const itemId = idByName.get(report.itemName.toLowerCase());
+    return itemId ? { ...report, itemId } : report;
+  });
+}
+
+function findItemForReport(report) {
+  return state.items.find((item) => item.id === report.itemId)
+    || state.items.find((item) => item.name.toLowerCase() === report.itemName.toLowerCase());
+}
+
+function isSameItem(a, b) {
+  if (a.itemId && b.itemId) {
+    return a.itemId === b.itemId;
+  }
+  return a.itemName.toLowerCase() === b.itemName.toLowerCase();
+}
+
+// Làm tròn 2 chữ số thập phân để tránh sai số kiểu 0.1 * 3 = 0.30000000000000004
+function roundMoney(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function sumTotals(reports) {
+  return roundMoney(reports.reduce((sum, report) => sum + report.total, 0));
 }
 
 function save() {
@@ -225,10 +260,13 @@ function renderItems() {
 function renderItemSelect() {
   const currentValue = dom.itemSelect.value;
   const editingReport = state.reports.find((report) => report.id === state.editingReportId);
-  const usedItemNames = getCurrentReports()
-    .filter((report) => report.day === dom.day.value && report.id !== state.editingReportId)
-    .map((report) => report.itemName);
-  const availableItems = state.items.filter((item) => !usedItemNames.includes(item.name) || item.name === editingReport?.itemName);
+  const usedReports = getCurrentReports()
+    .filter((report) => report.day === dom.day.value && report.id !== state.editingReportId);
+  const editingItem = editingReport ? findItemForReport(editingReport) : null;
+  const availableItems = state.items.filter((item) => {
+    const candidate = { itemId: item.id, itemName: item.name };
+    return item.id === editingItem?.id || !usedReports.some((report) => isSameItem(report, candidate));
+  });
 
   dom.itemSelect.replaceChildren();
 
@@ -267,8 +305,7 @@ function renderItemSelect() {
 function renderReport() {
   dom.reportView.replaceChildren();
   const currentReports = getCurrentReports();
-  const total = currentReports.reduce((sum, report) => sum + report.total, 0);
-  dom.weekTotal.textContent = formatMoney(total);
+  dom.weekTotal.textContent = formatMoney(sumTotals(currentReports));
   renderStats(currentReports);
 
   if (!currentReports.length) {
@@ -316,9 +353,7 @@ function renderStats(currentReports) {
   const uniqueItems = new Set(currentReports.map((report) => report.itemName));
   const totalsByDay = DAYS.map((day) => ({
     day,
-    total: currentReports
-      .filter((report) => report.day === day)
-      .reduce((sum, report) => sum + report.total, 0)
+    total: sumTotals(currentReports.filter((report) => report.day === day))
   }));
   const bestDay = totalsByDay.reduce((best, entry) => (entry.total > best.total ? entry : best), { day: "-", total: 0 });
 
@@ -399,6 +434,12 @@ function handleItemSubmit(event) {
 
   if (state.editingItemId) {
     const item = state.items.find((entry) => entry.id === state.editingItemId);
+    // Đổi tên thì cập nhật tên trên các dòng báo cáo đã liên kết; đơn giá cũ vẫn giữ nguyên.
+    state.reports.forEach((report) => {
+      if (report.itemId === item.id) {
+        report.itemName = name;
+      }
+    });
     item.name = name;
     item.price = price;
     setMessage(dom.itemMessage, "Đã cập nhật mặt hàng. Báo cáo cũ vẫn giữ đơn giá tại thời điểm đã nhập.", "ok");
@@ -437,7 +478,7 @@ function deleteItem(id) {
     return;
   }
 
-  const used = state.reports.some((report) => report.itemName === item.name);
+  const used = state.reports.some((report) => isSameItem(report, { itemId: item.id, itemName: item.name }));
   const message = used
     ? `Mặt hàng "${item.name}" đã có trong báo cáo cũ. Xóa khỏi danh sách mặt hàng nhưng báo cáo cũ vẫn được giữ?`
     : `Xóa mặt hàng "${item.name}"?`;
@@ -476,10 +517,11 @@ function handleReportSubmit(event) {
   const reportData = {
     weekStart: state.activeWeekStart,
     day: dom.day.value,
+    itemId: item.id,
     itemName: item.name,
     quantity,
     unitPrice: item.price,
-    total: quantity * item.price
+    total: roundMoney(quantity * item.price)
   };
 
   if (state.editingReportId) {
@@ -502,7 +544,7 @@ function startEditReport(id) {
     return;
   }
 
-  const item = state.items.find((entry) => entry.name === report.itemName);
+  const item = findItemForReport(report);
   if (!item) {
     setMessage(dom.reportMessage, "Mặt hàng này không còn trong danh sách. Hãy thêm lại mặt hàng trước khi sửa.", "error");
     return;
@@ -560,11 +602,8 @@ function copyDayReports() {
     return;
   }
 
-  const existingNames = currentReports
-    .filter((report) => report.day === toDay)
-    .map((report) => report.itemName);
-
-  const reportsToCopy = sourceReports.filter((report) => !existingNames.includes(report.itemName));
+  const existingReports = currentReports.filter((report) => report.day === toDay);
+  const reportsToCopy = sourceReports.filter((report) => !existingReports.some((existing) => isSameItem(existing, report)));
   if (!reportsToCopy.length) {
     setMessage(dom.reportMessage, `${toDay} đã có đủ các mặt hàng từ ${fromDay}.`, "error");
     return;
@@ -626,8 +665,7 @@ function buildReportLines() {
     lines.push("");
   });
 
-  const total = currentReports.reduce((sum, report) => sum + report.total, 0);
-  lines.push(`Tổng tiền: ${formatMoney(total)}`);
+  lines.push(`Tổng tiền: ${formatMoney(sumTotals(currentReports))}`);
   return lines;
 }
 
@@ -653,8 +691,7 @@ function exportCsv() {
     rows.push([]);
   });
 
-  const total = getCurrentReports().reduce((sum, report) => sum + report.total, 0);
-  rows.push(["", "Tổng tiền", total]);
+  rows.push(["", "Tổng tiền", sumTotals(getCurrentReports())]);
 
   const csv = rows.map((row) => row.map(escapeCsvValue).join(",")).join("\n");
   const fileDate = state.activeWeekStart.replaceAll("-", "");
@@ -697,7 +734,10 @@ function restoreData(event) {
 
       state.items = data.items.map(normalizeItem).filter((item) => item.name && item.price > 0);
       state.activeWeekStart = normalizeWeekStart(data.activeWeekStart || todayWeekStart);
-      state.reports = data.reports.map(normalizeReport).filter((report) => report.itemName && report.quantity > 0);
+      state.reports = linkReportsToItems(
+        data.reports.map(normalizeReport).filter((report) => report.itemName && report.quantity > 0),
+        state.items
+      );
       resetItemForm();
       resetReportForm();
       save();

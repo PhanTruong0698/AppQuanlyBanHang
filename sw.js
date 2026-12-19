@@ -1,4 +1,4 @@
-const CACHE_NAME = "quan-ly-ban-hang-v5";
+const CACHE_NAME = "quan-ly-ban-hang-v6";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,7 +6,7 @@ const ASSETS = [
   "./app.js",
   "./manifest.webmanifest",
   "./assets/app-icon.svg",
-  "./assets/sales-hero.png"
+  "./assets/sales-hero.jpg"
 ];
 
 self.addEventListener("install", (event) => {
@@ -25,18 +25,27 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Mạng trước, cache dự phòng. Chỉ lưu file cùng nguồn và tải thành công,
+// và bỏ qua chuỗi ?v=... khi khớp cache để app.js?v=6 vẫn mở được lúc offline.
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") {
+  const request = event.request;
+  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) {
     return;
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(request, { ignoreSearch: true }).then((cached) =>
+          cached || (request.mode === "navigate" ? caches.match("./index.html") : undefined)
+        )
+      )
   );
 });

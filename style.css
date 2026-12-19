@@ -21,6 +21,11 @@
   box-sizing: border-box;
 }
 
+/* Thuộc tính hidden phải thắng các quy tắc display của .btn, .panel... */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -494,12 +499,22 @@ button:focus-visible {
   gap: 10px;
 }
 
+/* label không nhận style chung của button, nên phải khai báo kích thước riêng */
 .file-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 13px;
+  border-radius: 8px;
   text-align: center;
+}
+
+.file-btn:focus-within {
+  outline: 3px solid rgba(23, 105, 170, 0.2);
+  outline-offset: 2px;
 }
 
 .file-btn input {
@@ -607,7 +622,7 @@ button:focus-visible {
   .table th,
   .table td {
     padding: 8px 6px;
-    font-size: 12px;
+    font-size: 13px;
     white-space: normal;
     word-break: break-word;
   }
@@ -641,14 +656,28 @@ button:focus-visible {
   }
 
   .small-btn {
-    min-height: 30px;
-    padding: 5px 6px;
-    font-size: 11px;
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 12px;
     white-space: nowrap;
   }
 
-  .stat-grid {
-    grid-template-columns: 1fr;
+  /* 3 ô thống kê nằm ngang cho gọn thay vì xếp dọc */
+  .stat-chip {
+    padding: 8px;
+  }
+
+  .stat-chip span {
+    font-size: 11px;
+  }
+
+  .stat-chip strong {
+    font-size: 15px;
+  }
+
+  /* Tách nút xóa khỏi nhóm xuất/sao lưu để tránh bấm nhầm */
+  .actions #clearReports {
+    margin-top: 12px;
   }
 }
 
