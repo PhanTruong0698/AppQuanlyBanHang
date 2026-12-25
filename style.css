@@ -696,3 +696,45 @@ button:focus-visible {
     padding: 7px 9px;
   }
 }
+
+.entry-switch {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.entry-switch .small-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.batch {
+  margin-top: 12px;
+}
+
+.batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 12px;
+  max-width: 460px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 700;
+}
+
+.batch-row small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.batch-total {
+  margin: 12px 0;
+  font-size: 17px;
+}
+
+.batch .btn {
+  max-width: 460px;
+}

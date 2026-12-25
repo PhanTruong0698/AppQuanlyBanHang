@@ -8,8 +8,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/app-icon.svg">
-  <link rel="stylesheet" href="style.css?v=6">
-  <script src="app.js?v=10" defer></script>
+  <link rel="stylesheet" href="style.css?v=11">
+  <script src="app.js?v=11" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -87,22 +87,31 @@
           <h2 id="reportTitle">Nhập báo cáo</h2>
         </div>
       </div>
+      <div class="entry-switch" role="group" aria-label="Cách nhập">
+        <button class="small-btn active" id="batchMode" type="button" aria-pressed="true">Cả ngày</button>
+        <button class="small-btn" id="singleMode" type="button" aria-pressed="false">Từng món</button>
+      </div>
       <form id="reportForm" class="form-grid report-grid">
         <label class="field">
           <span>Ngày bán</span>
           <select id="day" name="day" required></select>
         </label>
-        <label class="field">
+        <label class="field single-only" hidden>
           <span>Mặt hàng</span>
           <select id="itemSelect" name="itemSelect" required></select>
         </label>
-        <label class="field">
+        <label class="field single-only" hidden>
           <span>Số lượng</span>
           <input id="qty" name="qty" type="number" min="0.01" step="any" placeholder="Ví dụ: 1.5" required>
         </label>
-        <button class="btn btn-primary" type="submit"><svg class="icon"><use href="#icon-plus"></use></svg>Thêm vào báo cáo</button>
+        <button class="btn btn-primary single-only" type="submit" hidden><svg class="icon"><use href="#icon-plus"></use></svg>Thêm vào báo cáo</button>
         <button class="btn btn-muted" id="cancelReportEdit" type="button" hidden><svg class="icon"><use href="#icon-x"></use></svg>Hủy sửa</button>
       </form>
+      <div id="batchPanel" class="batch">
+        <div id="batchList"></div>
+        <p class="batch-total">Tổng ngày: <strong id="batchTotal">0</strong></p>
+        <button class="btn btn-primary" id="saveBatch" type="button">Lưu cả ngày</button>
+      </div>
       <div class="copy-row" aria-label="Sao chép báo cáo giữa các ngày">
         <label class="field">
           <span>Sao chép từ</span>
@@ -159,8 +168,10 @@
             <strong id="statBestDay">-</strong>
           </div>
         </div>
+        <p id="shareMessage" class="message" role="status" aria-live="polite"></p>
       </div>
       <div class="actions">
+        <button class="btn btn-primary" id="shareReport" type="button"><svg class="icon"><use href="#icon-upload"></use></svg>Gửi Zalo</button>
         <button class="btn btn-outline" id="exportTxt" type="button"><svg class="icon"><use href="#icon-file"></use></svg>Xuất TXT</button>
         <button class="btn btn-outline" id="exportCsv" type="button"><svg class="icon"><use href="#icon-table"></use></svg>Xuất CSV</button>
         <button class="btn btn-outline" id="backupData" type="button"><svg class="icon"><use href="#icon-download"></use></svg>Sao lưu JSON</button>

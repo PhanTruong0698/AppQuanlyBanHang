@@ -29,8 +29,13 @@ const state = {
   reports: linkReportsToItems(loadArray(STORAGE_KEYS.reports).map(normalizeReport), initialItems),
   activeWeekStart: initialActiveWeekStart,
   editingItemId: null,
-  editingReportId: null
+  editingReportId: null,
+  entryMode: "batch",
+  returnToBatch: false
 };
+
+// Số đang gõ dở ở màn "Cả ngày", giữ lại khi đổi ngày hoặc vẽ lại màn hình.
+const drafts = new Map();
 
 const dom = {
   weekStart: document.querySelector("#weekStart"),
@@ -64,7 +69,16 @@ const dom = {
   backupData: document.querySelector("#backupData"),
   restoreData: document.querySelector("#restoreData"),
   clearReports: document.querySelector("#clearReports"),
-  clearAll: document.querySelector("#clearAll")
+  clearAll: document.querySelector("#clearAll"),
+  batchMode: document.querySelector("#batchMode"),
+  singleMode: document.querySelector("#singleMode"),
+  singleOnly: document.querySelectorAll(".single-only"),
+  batchPanel: document.querySelector("#batchPanel"),
+  batchList: document.querySelector("#batchList"),
+  batchTotal: document.querySelector("#batchTotal"),
+  saveBatch: document.querySelector("#saveBatch"),
+  shareReport: document.querySelector("#shareReport"),
+  shareMessage: document.querySelector("#shareMessage")
 };
 
 function loadArray(key) {
@@ -202,6 +216,7 @@ function setMessage(element, text, type = "") {
 function clearMessages() {
   setMessage(dom.itemMessage, "");
   setMessage(dom.reportMessage, "");
+  setMessage(dom.shareMessage, "");
 }
 
 function renderDayOptions() {
@@ -414,6 +429,181 @@ function createSmallButton(text, onClick, type = "") {
   return button;
 }
 
+function setEntryMode(mode) {
+  state.entryMode = mode;
+  const batch = mode === "batch";
+  [[dom.batchMode, batch], [dom.singleMode, !batch]].forEach(([button, active]) => {
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  dom.singleOnly.forEach((element) => {
+    element.hidden = batch;
+  });
+  dom.batchPanel.hidden = !batch;
+}
+
+function getBatchRows() {
+  const day = dom.day.value;
+  const dayReports = getCurrentReports().filter((report) => report.day === day);
+
+  return state.items.map((item) => {
+    const existing = dayReports.find((report) => isSameItem(report, { itemId: item.id, itemName: item.name }));
+    return {
+      item,
+      existing,
+      stored: existing ? String(existing.quantity) : "",
+      price: existing ? existing.unitPrice : item.price,
+      key: `${state.activeWeekStart}|${day}|${item.id}`
+    };
+  });
+}
+
+function renderBatch() {
+  dom.batchList.replaceChildren();
+  dom.saveBatch.disabled = !state.items.length;
+
+  if (!state.items.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Chưa có mặt hàng nào. Hãy thêm ở tab Quản lý mặt hàng.";
+    dom.batchList.append(empty);
+  }
+
+  getBatchRows().forEach(({ item, stored, price, key }) => {
+    const row = document.createElement("label");
+    row.className = "batch-row";
+
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    const unit = document.createElement("small");
+    unit.textContent = formatMoney(price);
+    name.append(unit);
+
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.step = "any";
+    input.inputMode = "decimal";
+    input.dataset.itemId = item.id;
+    const draft = drafts.get(key);
+    input.value = draft && draft.base === stored ? draft.value : stored;
+    input.addEventListener("input", () => {
+      drafts.set(key, { base: stored, value: input.value });
+      updateBatchTotal();
+    });
+
+    row.append(name, input);
+    dom.batchList.append(row);
+  });
+
+  updateBatchTotal();
+}
+
+function getBatchInput(itemId) {
+  return [...dom.batchList.querySelectorAll("input")].find((input) => input.dataset.itemId === itemId);
+}
+
+function updateBatchTotal() {
+  const rows = getBatchRows();
+  const listed = new Set(rows.map((row) => row.existing));
+  // Dòng của mặt hàng đã xóa khỏi danh mục vẫn tính vào tổng ngày.
+  const others = getCurrentReports().filter((report) => report.day === dom.day.value && !listed.has(report));
+  const total = rows.reduce((sum, { item, price }) => {
+    const quantity = Number(getBatchInput(item.id)?.value);
+    return quantity > 0 ? sum + roundMoney(quantity * price) : sum;
+  }, sumTotals(others));
+  dom.batchTotal.textContent = formatMoney(roundMoney(total));
+}
+
+function saveBatch() {
+  clearMessages();
+
+  const day = dom.day.value;
+  const rows = getBatchRows().map((row) => ({ ...row, input: getBatchInput(row.item.id) }));
+  const invalid = rows.find(({ input }) => input.validity.badInput || Number(input.value) < 0);
+  if (invalid) {
+    setMessage(dom.reportMessage, `Số lượng của "${invalid.item.name}" không hợp lệ.`, "error");
+    invalid.input.focus();
+    return;
+  }
+
+  const added = rows.filter((row) => !row.existing && Number(row.input.value) > 0);
+  const removed = rows.filter((row) => row.existing && !(Number(row.input.value) > 0));
+  const changed = rows.filter((row) => row.existing && Number(row.input.value) > 0
+    && Number(row.input.value) !== row.existing.quantity);
+
+  if (!added.length && !removed.length && !changed.length) {
+    setMessage(dom.reportMessage, "Chưa có gì thay đổi để lưu.", "error");
+    return;
+  }
+
+  const removedNames = removed.map((row) => row.item.name).join(", ");
+  if (removed.length && !confirm(`Xóa ${removedNames} khỏi ${day}?`)) {
+    return;
+  }
+
+  changed.forEach(({ existing, input }) => {
+    existing.quantity = Number(input.value);
+    existing.total = roundMoney(existing.quantity * existing.unitPrice);
+  });
+  const removedReports = new Set(removed.map((row) => row.existing));
+  state.reports = state.reports.filter((report) => !removedReports.has(report));
+  added.forEach(({ item, input }) => {
+    const quantity = Number(input.value);
+    state.reports.push({
+      id: createId("report"),
+      weekStart: state.activeWeekStart,
+      day,
+      itemId: item.id,
+      itemName: item.name,
+      quantity,
+      unitPrice: item.price,
+      total: roundMoney(quantity * item.price)
+    });
+  });
+
+  rows.forEach((row) => drafts.delete(row.key));
+  save();
+  renderAll();
+  setMessage(dom.reportMessage, `Đã lưu ${day}.`, "ok");
+}
+
+function shareReport() {
+  clearMessages();
+
+  if (!getCurrentReports().length) {
+    setMessage(dom.shareMessage, "Tuần này chưa có dữ liệu để gửi.", "error");
+    return;
+  }
+
+  const text = buildReportLines().join("\n");
+  const mobile = isAppleMobile() || /Android/.test(navigator.userAgent);
+
+  // Web không gửi thẳng vào Zalo được: điện thoại mở bảng Chia sẻ, máy tính thì sao chép.
+  if (mobile && navigator.share) {
+    navigator.share({ text }).catch((error) => {
+      if (error.name !== "AbortError") {
+        copyReport(text);
+      }
+    });
+    return;
+  }
+
+  copyReport(text);
+}
+
+function copyReport(text) {
+  const failed = () => setMessage(dom.shareMessage, "Không sao chép được. Hãy dùng Xuất TXT.", "error");
+  if (!navigator.clipboard) {
+    failed();
+    return;
+  }
+
+  navigator.clipboard.writeText(text)
+    .then(() => setMessage(dom.shareMessage, "Đã sao chép báo cáo. Mở Zalo và dán vào khung chat.", "ok"))
+    .catch(failed);
+}
+
 function handleItemSubmit(event) {
   event.preventDefault();
   clearMessages();
@@ -562,6 +752,10 @@ function startEditReport(id) {
   }
 
   clearMessages();
+  if (state.entryMode === "batch") {
+    setEntryMode("single");
+    state.returnToBatch = true;
+  }
   state.editingReportId = id;
   state.activeWeekStart = report.weekStart;
   dom.day.value = report.day;
@@ -579,6 +773,10 @@ function resetReportForm(options = {}) {
   dom.reportForm.reset();
   dom.day.value = options.keepDay ? selectedDay : DAYS[0];
   dom.cancelReportEdit.hidden = true;
+  if (state.returnToBatch) {
+    state.returnToBatch = false;
+    setEntryMode("batch");
+  }
 }
 
 function deleteReport(id) {
@@ -810,6 +1008,7 @@ function renderAll() {
   renderWeekControls();
   renderItems();
   renderItemSelect();
+  renderBatch();
   renderReport();
 }
 
@@ -843,12 +1042,27 @@ function bindEvents() {
   dom.reportForm.addEventListener("submit", handleReportSubmit);
   dom.day.addEventListener("change", () => {
     renderItemSelect();
+    renderBatch();
   });
+  dom.batchMode.addEventListener("click", () => {
+    state.returnToBatch = false;
+    resetReportForm({ keepDay: true });
+    setEntryMode("batch");
+    renderAll();
+  });
+  dom.singleMode.addEventListener("click", () => {
+    state.returnToBatch = false;
+    setEntryMode("single");
+    renderItemSelect();
+  });
+  dom.saveBatch.addEventListener("click", saveBatch);
+  dom.shareReport.addEventListener("click", shareReport);
   dom.copyDayReports.addEventListener("click", copyDayReports);
 
   dom.cancelReportEdit.addEventListener("click", () => {
     resetReportForm();
     renderItemSelect();
+    renderBatch();
     setMessage(dom.reportMessage, "Đã hủy sửa dòng báo cáo.");
   });
 
