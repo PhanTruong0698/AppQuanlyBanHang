@@ -738,3 +738,75 @@ button:focus-visible {
 .batch .btn {
   max-width: 460px;
 }
+
+.tabs {
+  grid-template-columns: repeat(3, minmax(110px, 1fr));
+}
+
+.customer-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.sheet-add {
+  max-width: 320px;
+  margin: 12px 0;
+}
+
+.sheet-scroll {
+  overflow-x: auto;
+}
+
+.sheet-table {
+  border-collapse: collapse;
+}
+
+.sheet-table th,
+.sheet-table td {
+  padding: 3px;
+  border: 1px solid var(--line);
+  text-align: center;
+  font-size: 14px;
+}
+
+.sheet-table th:first-child {
+  padding: 3px 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sheet-table input {
+  width: 66px;
+  min-height: 40px;
+  padding: 6px;
+  text-align: center;
+}
+
+.deduction-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.8fr) auto;
+  gap: 6px;
+  max-width: 520px;
+  margin-bottom: 6px;
+  align-items: center;
+}
+
+.sheet-totals {
+  margin: 14px 0;
+  font-size: 17px;
+  white-space: pre-line;
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -1,9 +1,10 @@
-const CACHE_NAME = "quan-ly-ban-hang-v11";
+const CACHE_NAME = "quan-ly-ban-hang-v14";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
+  "./customers.js",
   "./manifest.webmanifest",
   "./assets/app-icon.svg",
   "./assets/sales-hero.jpg"

@@ -1,6 +1,8 @@
 const STORAGE_KEYS = {
   items: "items",
   reports: "reports",
+  customers: "customers",
+  sheets: "sheets",
   activeWeekStart: "activeWeekStart"
 };
 
@@ -21,13 +23,16 @@ const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
   year: "numeric"
 });
 
-const todayWeekStart = getWeekStart(new Date());
+let todayWeekStart = getWeekStart(new Date());
+// Chỉ dùng cho dòng báo cáo cũ chưa ghi tuần; khi mở app luôn hiển thị tuần hiện tại.
 const initialActiveWeekStart = normalizeWeekStart(localStorage.getItem(STORAGE_KEYS.activeWeekStart) || todayWeekStart);
 const initialItems = loadArray(STORAGE_KEYS.items).map(normalizeItem);
 const state = {
   items: initialItems,
+  customers: loadArray(STORAGE_KEYS.customers),
+  sheets: loadArray(STORAGE_KEYS.sheets),
   reports: linkReportsToItems(loadArray(STORAGE_KEYS.reports).map(normalizeReport), initialItems),
-  activeWeekStart: initialActiveWeekStart,
+  activeWeekStart: todayWeekStart,
   editingItemId: null,
   editingReportId: null,
   entryMode: "batch",
@@ -40,6 +45,7 @@ const drafts = new Map();
 const dom = {
   weekStart: document.querySelector("#weekStart"),
   weekRange: document.querySelector("#weekRange"),
+  weekNotice: document.querySelector("#weekNotice"),
   currentWeek: document.querySelector("#currentWeek"),
   tabButtons: document.querySelectorAll(".tab-btn"),
   tabPanels: document.querySelectorAll(".tab-panel"),
@@ -198,6 +204,8 @@ function save() {
   localStorage.setItem(STORAGE_KEYS.items, JSON.stringify(state.items));
   localStorage.setItem(STORAGE_KEYS.reports, JSON.stringify(state.reports));
   localStorage.setItem(STORAGE_KEYS.activeWeekStart, state.activeWeekStart);
+  localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(state.customers));
+  localStorage.setItem(STORAGE_KEYS.sheets, JSON.stringify(state.sheets));
 }
 
 function formatMoney(value) {
@@ -242,6 +250,32 @@ function renderDayOptions() {
 function renderWeekControls() {
   dom.weekStart.value = state.activeWeekStart;
   dom.weekRange.textContent = `Từ ${formatDate(state.activeWeekStart)} đến ${formatDate(getWeekEnd(state.activeWeekStart))}`;
+  renderWeekNotice();
+}
+
+// Tuần hiện tại còn trống mà có dữ liệu tuần khác thì chỉ chỗ, để không tưởng là mất dữ liệu.
+function renderWeekNotice() {
+  const otherWeeks = state.reports.map((report) => report.weekStart).sort();
+  const latest = otherWeeks[otherWeeks.length - 1];
+  const show = state.activeWeekStart === todayWeekStart && !getCurrentReports().length && Boolean(latest);
+  dom.weekNotice.hidden = !show;
+  dom.weekNotice.textContent = show
+    ? `Tuần này chưa có dữ liệu. Dữ liệu gần nhất ở tuần ${formatDate(latest)} - ${formatDate(getWeekEnd(latest))}; đổi ô "Tuần bắt đầu" để xem.`
+    : "";
+}
+
+// App trên điện thoại có thể được giữ mở qua nhiều ngày: sang tuần mới thì tự chuyển.
+function followNewWeek() {
+  const weekStart = getWeekStart(new Date());
+  if (document.hidden || weekStart === todayWeekStart) {
+    return;
+  }
+
+  todayWeekStart = weekStart;
+  state.activeWeekStart = weekStart;
+  resetReportForm();
+  save();
+  renderAll();
 }
 
 function renderItems() {
@@ -429,6 +463,27 @@ function createSmallButton(text, onClick, type = "") {
   return button;
 }
 
+// Nhập, thêm, xóa, sửa xong đều quay về tuần hiện tại.
+function goToCurrentWeek() {
+  todayWeekStart = getWeekStart(new Date());
+  if (state.activeWeekStart !== todayWeekStart) {
+    state.activeWeekStart = todayWeekStart;
+    resetReportForm({ keepDay: true });
+  }
+}
+
+// Dòng ở tuần hiện tại sẽ bị số mới ghi đè (cùng ngày, cùng mặt hàng).
+function findCurrentWeekClash(data, ownReport) {
+  return state.reports.find((report) => report !== ownReport
+    && report.weekStart === todayWeekStart
+    && report.day === data.day
+    && isSameItem(report, data));
+}
+
+function describeCurrentWeek() {
+  return `tuần này (${formatDate(todayWeekStart)} - ${formatDate(getWeekEnd(todayWeekStart))})`;
+}
+
 function setEntryMode(mode) {
   state.entryMode = mode;
   const batch = mode === "batch";
@@ -542,17 +597,27 @@ function saveBatch() {
     return;
   }
 
+  todayWeekStart = getWeekStart(new Date());
+  const clashes = [...added, ...changed]
+    .map((row) => findCurrentWeekClash({ day, itemId: row.item.id, itemName: row.item.name }, row.existing))
+    .filter(Boolean);
+  const clashNames = clashes.map((report) => report.itemName).join(", ");
+  if (clashes.length && !confirm(`${day} của ${describeCurrentWeek()} đã có ${clashNames}. Ghi đè bằng số mới?`)) {
+    return;
+  }
+
   changed.forEach(({ existing, input }) => {
     existing.quantity = Number(input.value);
     existing.total = roundMoney(existing.quantity * existing.unitPrice);
+    existing.weekStart = todayWeekStart;
   });
-  const removedReports = new Set(removed.map((row) => row.existing));
+  const removedReports = new Set([...removed.map((row) => row.existing), ...clashes]);
   state.reports = state.reports.filter((report) => !removedReports.has(report));
   added.forEach(({ item, input }) => {
     const quantity = Number(input.value);
     state.reports.push({
       id: createId("report"),
-      weekStart: state.activeWeekStart,
+      weekStart: todayWeekStart,
       day,
       itemId: item.id,
       itemName: item.name,
@@ -563,9 +628,10 @@ function saveBatch() {
   });
 
   rows.forEach((row) => drafts.delete(row.key));
+  goToCurrentWeek();
   save();
   renderAll();
-  setMessage(dom.reportMessage, `Đã lưu ${day}.`, "ok");
+  setMessage(dom.reportMessage, `Đã lưu ${day} của ${describeCurrentWeek()}.`, "ok");
 }
 
 function shareReport() {
@@ -576,31 +642,34 @@ function shareReport() {
     return;
   }
 
-  const text = buildReportLines().join("\n");
+  sendText(buildReportLines().join("\n"), dom.shareMessage);
+}
+
+// Web không gửi thẳng vào Zalo được: điện thoại mở bảng Chia sẻ, máy tính thì sao chép.
+function sendText(text, messageElement) {
   const mobile = isAppleMobile() || /Android/.test(navigator.userAgent);
 
-  // Web không gửi thẳng vào Zalo được: điện thoại mở bảng Chia sẻ, máy tính thì sao chép.
   if (mobile && navigator.share) {
     navigator.share({ text }).catch((error) => {
       if (error.name !== "AbortError") {
-        copyReport(text);
+        copyText(text, messageElement);
       }
     });
     return;
   }
 
-  copyReport(text);
+  copyText(text, messageElement);
 }
 
-function copyReport(text) {
-  const failed = () => setMessage(dom.shareMessage, "Không sao chép được. Hãy dùng Xuất TXT.", "error");
+function copyText(text, messageElement) {
+  const failed = () => setMessage(messageElement, "Không sao chép được trên trình duyệt này.", "error");
   if (!navigator.clipboard) {
     failed();
     return;
   }
 
   navigator.clipboard.writeText(text)
-    .then(() => setMessage(dom.shareMessage, "Đã sao chép báo cáo. Mở Zalo và dán vào khung chat.", "ok"))
+    .then(() => setMessage(messageElement, "Đã sao chép. Mở Zalo và dán vào khung chat.", "ok"))
     .catch(failed);
 }
 
@@ -644,6 +713,7 @@ function handleItemSubmit(event) {
   }
 
   resetItemForm();
+  goToCurrentWeek();
   save();
   renderAll();
 }
@@ -687,6 +757,7 @@ function deleteItem(id) {
     resetItemForm();
   }
 
+  goToCurrentWeek();
   save();
   renderAll();
   setMessage(dom.itemMessage, "Đã xóa mặt hàng.", "ok");
@@ -716,8 +787,9 @@ function handleReportSubmit(event) {
   const keepOldPrice = editingReport && findItemForReport(editingReport)?.id === item.id;
   const unitPrice = keepOldPrice ? editingReport.unitPrice : item.price;
 
+  todayWeekStart = getWeekStart(new Date());
   const reportData = {
-    weekStart: state.activeWeekStart,
+    weekStart: todayWeekStart,
     day: dom.day.value,
     itemId: item.id,
     itemName: item.name,
@@ -725,6 +797,14 @@ function handleReportSubmit(event) {
     unitPrice,
     total: roundMoney(quantity * unitPrice)
   };
+
+  const clash = findCurrentWeekClash(reportData, editingReport);
+  if (clash) {
+    if (!confirm(`${reportData.day} của ${describeCurrentWeek()} đã có ${clash.itemName}. Ghi đè bằng số mới?`)) {
+      return;
+    }
+    state.reports = state.reports.filter((report) => report !== clash);
+  }
 
   if (editingReport) {
     Object.assign(editingReport, reportData);
@@ -735,6 +815,7 @@ function handleReportSubmit(event) {
   }
 
   resetReportForm({ keepDay: true });
+  goToCurrentWeek();
   save();
   renderAll();
 }
@@ -789,6 +870,7 @@ function deleteReport(id) {
     resetReportForm();
   }
 
+  goToCurrentWeek();
   save();
   renderAll();
   setMessage(dom.reportMessage, "Đã xóa dòng báo cáo.", "ok");
@@ -812,7 +894,8 @@ function copyDayReports() {
     return;
   }
 
-  const existingReports = currentReports.filter((report) => report.day === toDay);
+  todayWeekStart = getWeekStart(new Date());
+  const existingReports = state.reports.filter((report) => report.weekStart === todayWeekStart && report.day === toDay);
   const reportsToCopy = sourceReports.filter((report) => !existingReports.some((existing) => isSameItem(existing, report)));
   if (!reportsToCopy.length) {
     setMessage(dom.reportMessage, `${toDay} đã có đủ các mặt hàng từ ${fromDay}.`, "error");
@@ -824,10 +907,11 @@ function copyDayReports() {
       ...report,
       id: createId("report"),
       day: toDay,
-      weekStart: state.activeWeekStart
+      weekStart: todayWeekStart
     });
   });
 
+  goToCurrentWeek();
   save();
   renderAll();
   setMessage(dom.reportMessage, `Đã sao chép ${reportsToCopy.length} dòng từ ${fromDay} sang ${toDay}.`, "ok");
@@ -840,17 +924,21 @@ function clearReports() {
 
   state.reports = state.reports.filter((report) => report.weekStart !== state.activeWeekStart);
   resetReportForm();
+  goToCurrentWeek();
   save();
   renderAll();
 }
 
 function clearAll() {
-  if (!confirm("Xóa toàn bộ mặt hàng và báo cáo của mọi tuần?")) {
+  if (!confirm("Xóa toàn bộ mặt hàng, báo cáo và phiếu khách của mọi tuần?")) {
     return;
   }
 
   state.items = [];
   state.reports = [];
+  state.customers = [];
+  state.sheets = [];
+  document.dispatchEvent(new Event("customersreplaced"));
   state.activeWeekStart = todayWeekStart;
   resetItemForm();
   resetReportForm();
@@ -927,7 +1015,9 @@ function backupData() {
     exportedAt: new Date().toISOString(),
     activeWeekStart: state.activeWeekStart,
     items: state.items,
-    reports: state.reports
+    reports: state.reports,
+    customers: state.customers,
+    sheets: state.sheets
   };
 
   downloadFile("QuanLyBanHang-backup.json", JSON.stringify(data, null, 2), "application/json;charset=utf-8");
@@ -948,11 +1038,19 @@ function restoreData(event) {
       }
 
       state.items = data.items.map(normalizeItem).filter((item) => item.name && item.price > 0);
-      state.activeWeekStart = normalizeWeekStart(data.activeWeekStart || todayWeekStart);
+      state.activeWeekStart = todayWeekStart;
       state.reports = linkReportsToItems(
-        data.reports.map(normalizeReport).filter((report) => report.itemName && report.quantity > 0),
+        data.reports
+          .map((report) => normalizeReport({ ...report, weekStart: report.weekStart || data.activeWeekStart }))
+          .filter((report) => report.itemName && report.quantity > 0),
         state.items
       );
+      // File sao lưu cũ chưa có phiếu khách thì giữ nguyên phiếu đang có.
+      if (Array.isArray(data.customers) && Array.isArray(data.sheets)) {
+        state.customers = data.customers;
+        state.sheets = data.sheets;
+        document.dispatchEvent(new Event("customersreplaced"));
+      }
       resetItemForm();
       resetReportForm();
       save();
@@ -1010,6 +1108,10 @@ function renderAll() {
   renderItemSelect();
   renderBatch();
   renderReport();
+  // customers.js nạp sau app.js nên lần vẽ đầu tiên chưa có hàm này.
+  if (typeof renderSheet === "function") {
+    renderSheet();
+  }
 }
 
 function bindEvents() {
@@ -1057,6 +1159,7 @@ function bindEvents() {
   });
   dom.saveBatch.addEventListener("click", saveBatch);
   dom.shareReport.addEventListener("click", shareReport);
+  document.addEventListener("visibilitychange", followNewWeek);
   dom.copyDayReports.addEventListener("click", copyDayReports);
 
   dom.cancelReportEdit.addEventListener("click", () => {

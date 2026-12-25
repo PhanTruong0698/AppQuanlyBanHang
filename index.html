@@ -8,8 +8,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/app-icon.svg">
-  <link rel="stylesheet" href="style.css?v=11">
-  <script src="app.js?v=11" defer></script>
+  <link rel="stylesheet" href="style.css?v=14">
+  <script src="app.js?v=14" defer></script>
+  <script src="customers.js?v=14" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -65,6 +66,7 @@
         <span class="section-label"><svg class="icon"><use href="#icon-calendar"></use></svg>Tuần báo cáo</span>
         <h2 id="weekTitle">Chọn tuần làm việc</h2>
         <p id="weekRange" class="week-range">Đang tải tuần...</p>
+        <p id="weekNotice" class="message" role="status" hidden></p>
       </div>
       <div class="week-controls">
         <label class="field">
@@ -78,6 +80,7 @@
     <nav class="tabs" aria-label="Chọn khu vực làm việc">
       <button class="tab-btn active" id="reportTab" type="button" data-tab-target="reportPanel">Nhập báo cáo</button>
       <button class="tab-btn" id="itemsTab" type="button" data-tab-target="itemsPanel">Quản lý mặt hàng</button>
+      <button class="tab-btn" id="customersTab" type="button" data-tab-target="customersPanel">Phiếu khách</button>
     </nav>
 
     <section class="panel input-panel primary-workflow tab-panel active" id="reportPanel" aria-labelledby="reportTitle">
@@ -147,6 +150,45 @@
       </form>
       <p id="itemMessage" class="message" role="status" aria-live="polite"></p>
       <div id="itemList" class="list" aria-live="polite"></div>
+    </section>
+
+    <section class="panel input-panel tab-panel" id="customersPanel" aria-labelledby="customersTitle" hidden>
+      <div class="panel-heading">
+        <div>
+          <span class="section-label"><svg class="icon"><use href="#icon-clipboard"></use></svg>Khách đặt hàng</span>
+          <h2 id="customersTitle">Phiếu khách</h2>
+        </div>
+      </div>
+      <div class="customer-bar">
+        <label class="field">
+          <span>Khách</span>
+          <select id="customerSelect"></select>
+        </label>
+        <label class="field">
+          <span>Khách mới</span>
+          <input id="customerName" autocomplete="off" placeholder="Ví dụ: Chị Lan">
+        </label>
+        <button class="btn btn-outline" id="addCustomer" type="button">Thêm khách</button>
+      </div>
+      <p id="sheetMessage" class="message" role="status" aria-live="polite"></p>
+      <div id="sheetBody" hidden>
+        <p id="sheetStatus" class="week-range"></p>
+        <label class="field sheet-add">
+          <span>Thêm món vào phiếu</span>
+          <select id="sheetItemSelect"></select>
+        </label>
+        <div class="sheet-scroll"><table class="sheet-table" id="sheetTable"></table></div>
+        <h3>Khấu trừ</h3>
+        <div id="deductionList"></div>
+        <button class="small-btn" id="addDeduction" type="button">+ Thêm khoản trừ</button>
+        <div class="sheet-totals" id="sheetTotals" aria-live="polite"></div>
+        <div class="sheet-actions">
+          <button class="btn btn-primary" id="saveSheet" type="button">Lưu phiếu tuần này</button>
+          <button class="btn btn-outline" id="saveTemplate" type="button">Lưu làm mẫu</button>
+          <button class="btn btn-outline" id="shareSheet" type="button">Gửi Zalo</button>
+          <button class="btn btn-danger" id="deleteCustomer" type="button">Xóa khách</button>
+        </div>
+      </div>
     </section>
 
     <section class="panel summary report-only" aria-labelledby="summaryTitle">
