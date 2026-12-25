@@ -687,24 +687,25 @@ function exportTxt() {
 }
 
 function exportCsv() {
-  const currentReports = getCurrentReports();
-  const rows = [
-    [`Tuần: ${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`],
-    [],
-    ["Ngày", "Mặt hàng", "Số lượng", "Đơn giá", "Thành tiền"]
-  ];
+  const rows = [[`Tuần: ${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`]];
+  rows.push([]);
 
   DAYS.forEach((day) => {
-    currentReports
-      .filter((report) => report.day === day)
-      .forEach((report) => {
-        rows.push([day, report.itemName, report.quantity, roundMoney(report.unitPrice), report.total]);
-      });
+    const reportsByDay = getCurrentReports().filter((report) => report.day === day);
+    if (!reportsByDay.length) {
+      return;
+    }
+
+    rows.push([day]);
+    reportsByDay.forEach((report) => {
+      rows.push([report.quantity, report.itemName, report.total]);
+    });
+    rows.push([]);
   });
 
-  rows.push(["Tổng tiền", "", "", "", sumTotals(currentReports)]);
+  rows.push(["", "Tổng tiền", sumTotals(getCurrentReports())]);
 
-  const csv = rows.map((row) => row.map(escapeCsvValue).join(",")).join("\r\n");
+  const csv = rows.map((row) => row.map(escapeCsvValue).join(",")).join("\n");
   const fileDate = state.activeWeekStart.replaceAll("-", "");
   downloadFile(`GiayTinhTien-${fileDate}.csv`, `\uFEFF${csv}`, "text/csv;charset=utf-8");
 }
