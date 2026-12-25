@@ -1,4 +1,4 @@
-const CACHE_NAME = "quan-ly-ban-hang-v6";
+const CACHE_NAME = "quan-ly-ban-hang-v7";
 const ASSETS = [
   "./",
   "./index.html",

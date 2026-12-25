@@ -265,7 +265,8 @@ function renderItemSelect() {
   const editingItem = editingReport ? findItemForReport(editingReport) : null;
   const availableItems = state.items.filter((item) => {
     const candidate = { itemId: item.id, itemName: item.name };
-    return item.id === editingItem?.id || !usedReports.some((report) => isSameItem(report, candidate));
+    const isOriginalRow = item.id === editingItem?.id && dom.day.value === editingReport.day;
+    return isOriginalRow || !usedReports.some((report) => isSameItem(report, candidate));
   });
 
   dom.itemSelect.replaceChildren();
@@ -295,8 +296,12 @@ function renderItemSelect() {
     dom.itemSelect.append(option);
   });
 
-  if (availableItems.some((item) => item.id === currentValue)) {
-    dom.itemSelect.value = currentValue;
+  const wantedValue = currentValue || editingItem?.id;
+  if (availableItems.some((item) => item.id === wantedValue)) {
+    dom.itemSelect.value = wantedValue;
+  } else if (editingItem) {
+    // Ngày đang chọn đã có mặt hàng này: để trống, bắt người dùng chọn lại.
+    dom.itemSelect.selectedIndex = -1;
   }
 
   dom.itemSelect.disabled = availableItems.length === 0;
@@ -504,8 +509,12 @@ function handleReportSubmit(event) {
   const item = state.items.find((entry) => entry.id === dom.itemSelect.value);
   const quantity = Number(dom.qty.value);
 
+  const editingReport = state.reports.find((entry) => entry.id === state.editingReportId);
+
   if (!item) {
-    setMessage(dom.reportMessage, "Ngày này chưa còn mặt hàng nào để nhập. Hãy chọn ngày khác hoặc thêm mặt hàng mới.", "error");
+    setMessage(dom.reportMessage, editingReport
+      ? "Ngày này đã có mặt hàng đang sửa. Hãy chọn mặt hàng hoặc ngày khác."
+      : "Ngày này chưa còn mặt hàng nào để nhập. Hãy chọn ngày khác hoặc thêm mặt hàng mới.", "error");
     return;
   }
 
@@ -514,19 +523,21 @@ function handleReportSubmit(event) {
     return;
   }
 
+  const keepOldPrice = editingReport && findItemForReport(editingReport)?.id === item.id;
+  const unitPrice = keepOldPrice ? editingReport.unitPrice : item.price;
+
   const reportData = {
     weekStart: state.activeWeekStart,
     day: dom.day.value,
     itemId: item.id,
     itemName: item.name,
     quantity,
-    unitPrice: item.price,
-    total: roundMoney(quantity * item.price)
+    unitPrice,
+    total: roundMoney(quantity * unitPrice)
   };
 
-  if (state.editingReportId) {
-    const report = state.reports.find((entry) => entry.id === state.editingReportId);
-    Object.assign(report, reportData);
+  if (editingReport) {
+    Object.assign(editingReport, reportData);
     setMessage(dom.reportMessage, "Đã cập nhật dòng báo cáo.", "ok");
   } else {
     state.reports.push({ id: createId("report"), ...reportData });
@@ -550,14 +561,15 @@ function startEditReport(id) {
     return;
   }
 
+  clearMessages();
   state.editingReportId = id;
   state.activeWeekStart = report.weekStart;
   dom.day.value = report.day;
-  dom.itemSelect.value = item.id;
-  dom.qty.value = report.quantity;
   dom.cancelReportEdit.hidden = false;
   save();
   renderAll();
+  dom.itemSelect.value = item.id;
+  dom.qty.value = report.quantity;
   dom.qty.focus();
 }
 
@@ -675,31 +687,34 @@ function exportTxt() {
 }
 
 function exportCsv() {
-  const rows = [[`Tuần: ${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`]];
-  rows.push([]);
+  const currentReports = getCurrentReports();
+  const rows = [
+    [`Tuần: ${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`],
+    [],
+    ["Ngày", "Mặt hàng", "Số lượng", "Đơn giá", "Thành tiền"]
+  ];
 
   DAYS.forEach((day) => {
-    const reportsByDay = getCurrentReports().filter((report) => report.day === day);
-    if (!reportsByDay.length) {
-      return;
-    }
-
-    rows.push([day]);
-    reportsByDay.forEach((report) => {
-      rows.push([report.quantity, report.itemName, report.total]);
-    });
-    rows.push([]);
+    currentReports
+      .filter((report) => report.day === day)
+      .forEach((report) => {
+        rows.push([day, report.itemName, report.quantity, roundMoney(report.unitPrice), report.total]);
+      });
   });
 
-  rows.push(["", "Tổng tiền", sumTotals(getCurrentReports())]);
+  rows.push(["Tổng tiền", "", "", "", sumTotals(currentReports)]);
 
-  const csv = rows.map((row) => row.map(escapeCsvValue).join(",")).join("\n");
+  const csv = rows.map((row) => row.map(escapeCsvValue).join(",")).join("\r\n");
   const fileDate = state.activeWeekStart.replaceAll("-", "");
   downloadFile(`GiayTinhTien-${fileDate}.csv`, `\uFEFF${csv}`, "text/csv;charset=utf-8");
 }
 
 function escapeCsvValue(value) {
-  const text = String(value);
+  let text = String(value);
+  // Chặn Excel hiểu tên mặt hàng bắt đầu bằng = + - @ là công thức.
+  if (typeof value === "string" && /^[=+\-@]/.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\n\r]/.test(text)) {
     return `"${text.replaceAll('"', '""')}"`;
   }
@@ -761,7 +776,7 @@ function downloadFile(filename, content, type) {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderAll() {
