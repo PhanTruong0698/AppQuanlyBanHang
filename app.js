@@ -687,7 +687,8 @@ function exportTxt() {
 }
 
 function exportCsv() {
-  const rows = [[`Tuần: ${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`]];
+  // Tách ngày sang cột 2 để cột số lượng không bị kéo rộng theo dòng tiêu đề.
+  const rows = [["Tuần:", `${formatDate(state.activeWeekStart)} - ${formatDate(getWeekEnd(state.activeWeekStart))}`]];
   rows.push([]);
 
   DAYS.forEach((day) => {
