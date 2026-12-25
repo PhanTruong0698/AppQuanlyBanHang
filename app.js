@@ -767,8 +767,33 @@ function restoreData(event) {
   reader.readAsText(file, "utf-8");
 }
 
+// iPhone/iPad (nhất là app cài ra màn hình chính) thường không tải được bằng link,
+// nên mở bảng Chia sẻ để chọn "Lưu vào Tệp".
+function isAppleMobile() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 function downloadFile(filename, content, type) {
   const blob = new Blob([content], { type });
+
+  if (isAppleMobile() && navigator.canShare) {
+    const files = [new File([blob], filename, { type: type.split(";")[0] })];
+    if (navigator.canShare({ files })) {
+      navigator.share({ files }).catch((error) => {
+        // AbortError: người dùng tự đóng bảng Chia sẻ.
+        if (error.name !== "AbortError") {
+          saveWithLink(filename, blob);
+        }
+      });
+      return;
+    }
+  }
+
+  saveWithLink(filename, blob);
+}
+
+function saveWithLink(filename, blob) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -776,7 +801,7 @@ function downloadFile(filename, content, type) {
   document.body.append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function renderAll() {
